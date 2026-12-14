@@ -561,12 +561,19 @@ function showAdminContent(){
     setInterval(()=>{
         if(document.visibilityState !== "visible") return;
         if(Date.now() < _admTouchUntil) return;
-        refreshAll();
-    }, 8000);
+        refreshLive();
+    }, 15000);
 }
 
 async function refreshAll(){
     loadStats(); loadSquads(); loadLogs(); loadEngineSettings(); loadCoupons(); loadUsers(); loadNotices(); loadHistory(); loadVPlinks();
+}
+
+// Keep frequent refreshes limited to live data. Load static admin sections on entry/actions.
+function refreshLive(){
+    loadStats();
+    loadSquads();
+    loadLogs();
 }
 
 async function checkSession(){
