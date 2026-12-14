@@ -191,10 +191,19 @@ def stop():
 @csrf_required
 def restart():
     global BOT
-    if bot_running():
-        result = stop()
-        if result[1] != 200:
-            return result
+    with LOCK:
+        if bot_running():
+            try:
+                BOT.terminate()
+                try:
+                    BOT.wait(timeout=12)
+                except subprocess.TimeoutExpired:
+                    BOT.kill()
+                    BOT.wait(timeout=5)
+                add_log("[dashboard] Existing bot process stopped for restart.")
+            except Exception as exc:
+                add_log(f"[dashboard] Restart stop failed: {exc}")
+                return jsonify({"ok": False, "message": "Could not stop the existing bot process."}), 500
     return start()
 
 if __name__ == "__main__":
