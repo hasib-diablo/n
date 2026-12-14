@@ -7,7 +7,7 @@ import threading
 import subprocess
 from collections import deque
 from functools import wraps
-from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOGS = deque(maxlen=1200)
@@ -17,6 +17,7 @@ READER = None
 STARTED_AT = None
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
 app.secret_key = os.environ.get("SESSION_SECRET") or secrets.token_hex(32)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "true").lower() == "true")
 
@@ -93,6 +94,32 @@ def logout():
 @login_required
 def home():
     return render_template("index.html", csrf=session.get("csrf", ""))
+
+
+@app.post("/api/accounts/import")
+@login_required
+@csrf_required
+def import_accounts():
+    upload = request.files.get("accounts")
+    if not upload or not upload.filename.lower().endswith(".json"):
+        return jsonify({"ok": False, "message": "Choose an accounts JSON file."}), 400
+    try:
+        import json
+        data = json.loads(upload.read().decode("utf-8"))
+        if not isinstance(data, list) or not data:
+            raise ValueError("Expected a non-empty JSON list.")
+        valid = [a for a in data if isinstance(a, dict) and str(a.get("uid", "")).strip() and str(a.get("password", "")).strip()]
+        if len(valid) != len(data):
+            raise ValueError("Every account must contain uid and password.")
+        target = os.path.join(BASE_DIR, "accounts.json")
+        temp = target + ".upload.tmp"
+        with open(temp, "w", encoding="utf-8") as f:
+            json.dump(valid, f, indent=2, ensure_ascii=False)
+        os.replace(temp, target)
+        add_log(f"[dashboard] Imported {len(valid)} account record(s).")
+        return jsonify({"ok": True, "message": f"Imported {len(valid)} account(s)."})
+    except Exception as exc:
+        return jsonify({"ok": False, "message": f"Invalid accounts file: {exc}"}), 400
 
 @app.get("/api/status")
 @login_required
