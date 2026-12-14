@@ -50,7 +50,7 @@ def login_required(fn):
 def csrf_required(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
-        if not secrets.compare_digest(str(request.headers.get("X-CSRF-Token", "")), str(session.get("csrf", ""))):
+        if not secrets.compare_digest(str(request.headers.get("X-CSRF-Token", "") or request.form.get("csrf", "")), str(session.get("csrf", ""))):
             return jsonify({"error": "Invalid request token"}), 403
         return fn(*args, **kwargs)
     return wrapped
