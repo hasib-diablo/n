@@ -2286,20 +2286,55 @@ async def create_four_accounts(region: str, clan_id: str, count: int = 4, passwo
         bot_state.create_meta["stage_text"] = f"Generating accounts · 0 of {count}"
         loop = asyncio.get_running_loop()
 
-        # Generate accounts via AccountGenerator in executor (Active mode: Level 2, 48 EXP)
-        accounts = await loop.run_in_executor(
-            None,
-            lambda: AccountGenerator.generate_batch(
-                count=count,
-                region=region,
-                prefix="DIABLO",
-                active_mode=True,
-                callback=_prog
-            )
-        )
+        # Generator chain:
+        # 1) Primary: active guest generation.
+        # 2) Fallback: the same verified account module's standard/non-active
+        #    registration mode. Only missing slots are requested from fallback.
+        # Never rotate IPs, spoof forwarding headers, or bypass server throttles.
+        accounts = []
+        seen_uids = set()
 
-        if not accounts:
-            _prog("[ERR] Account generation failed. Please try again.")
+        async def _run_generator(label: str, active_mode: bool, needed: int):
+            if needed <= 0:
+                return []
+            _prog(f"[DIABLO GENERATOR] {label}: requesting {needed} account(s)...")
+            try:
+                result = await loop.run_in_executor(
+                    None,
+                    lambda: AccountGenerator.generate_batch(
+                        count=needed,
+                        region=region,
+                        prefix="DIABLO",
+                        active_mode=active_mode,
+                        callback=_prog
+                    )
+                )
+                clean = []
+                for item in result or []:
+                    if not isinstance(item, dict):
+                        continue
+                    uid = str(item.get("uid") or item.get("account_id") or "").strip()
+                    if not uid or uid in seen_uids:
+                        continue
+                    seen_uids.add(uid)
+                    clean.append(item)
+                return clean
+            except Exception as gen_error:
+                _prog(f"[GENERATOR WARNING] {label} failed: {type(gen_error).__name__}")
+                return []
+
+        primary = await _run_generator("Primary Active Generator", True, count)
+        accounts.extend(primary[:count])
+
+        if len(accounts) < count:
+            missing = count - len(accounts)
+            _prog(f"[FALLBACK] Primary returned {len(accounts)}/{count}; switching to Standard Guest Generator for {missing} remaining slot(s).")
+            fallback = await _run_generator("Fallback Standard Generator", False, missing)
+            accounts.extend(fallback[:missing])
+
+        if len(accounts) < count:
+            _prog(f"[ERR] Both generator modes completed with only {len(accounts)}/{count} unique account(s). No duplicate accounts were added.")
+            bot_state.create_meta["done"] = len(accounts)
             bot_state.create_meta["active"] = False
             return []
 
