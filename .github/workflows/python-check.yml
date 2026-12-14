@@ -1,0 +1,36 @@
+name: Python validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile all Python files
+        run: python -m compileall -q .
+      - name: Validate required modules
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          files = list(Path(".").rglob("*.py"))
+          failures = []
+          for path in files:
+              try:
+                  ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+              except SyntaxError as exc:
+                  failures.append(f"{path}:{exc.lineno}:{exc.offset}: {exc.msg}")
+          if failures:
+              print("\n".join(failures))
+              raise SystemExit(1)
+          print(f"Syntax validation passed for {len(files)} Python files.")
+          PY
