@@ -997,8 +997,7 @@ def _raw_fields_multi(buf: bytes) -> dict:
     return out
 
 def _extract_member_glory(raw_bytes: bytes) -> Dict[str, int]:
-    res: Dict[str, int] = {}
-    if not raw_bytes or len(raw_bytes) < 6:
+    res: Dict[str, int] = {}    if not raw_bytes or len(raw_bytes) < 6:
         return res
     for off in (0, 64, 48, 32, 16):
         if len(raw_bytes) <= off + 4:
@@ -1997,8 +1996,7 @@ async def run_account_worker(account_data: dict, auth_uid: str, region_override:
                 try:
                     inv = invite_player_in_team(tuid, key, iv, region=region)
                     if not writer.is_closing():
-                        writer.write(inv)
-                        await writer.drain()
+                        writer.write(inv)                        await writer.drain()
                     bot_state.log(f"[TEAM {group_id}] Invited bot UID {tuid}", "info")
                 except Exception:
                     pass
@@ -2997,8 +2995,7 @@ async def api_teams(request):
     s = _current_user(request)
     if not s:
         return aiohttp.web.json_response({"ok": False, "error": "Not logged in"}, status=401)
-    teams = load_all_team_files()
-    if not s.get("is_admin"):
+    teams = load_all_team_files()    if not s.get("is_admin"):
         # Never expose squads created by another account. Legacy files without
         # an owner are hidden from users until an admin safely assigns ownership.
         teams = [t for t in teams if str(t.get("owner_username") or "").strip().lower() == s["username"].lower()]
@@ -3025,7 +3022,8 @@ async def api_teams(request):
                 timeout=5.0,
             )
             hist = _load_clan_history()
-            now = time.time()        except Exception:
+            now = time.time()
+        except Exception:
             pass
 
     enriched = []
@@ -3997,8 +3995,7 @@ async def api_admin_task_links_add(request):
                 added += 1
         if added:
             _save_task_links(links)
-    return aiohttp.web.json_response({"ok": added > 0 or not failures, "added": added,
-                                      "total": len(links), "failed": failures})
+    return aiohttp.web.json_response({"ok": added > 0 or not failures, "added": added,                                      "total": len(links), "failed": failures})
 
 
 async def api_admin_clear_old_tasks(request):
