@@ -8,6 +8,8 @@ import subprocess
 from collections import deque
 from functools import wraps
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from werkzeug.security import generate_password_hash, check_password_hash
+import sqlite3, re
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOGS = deque(maxlen=1200)
@@ -20,6 +22,35 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
 app.secret_key = os.environ.get("SESSION_SECRET") or secrets.token_hex(32)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "true").lower() == "true")
+DB_PATH = os.environ.get("USER_DB_PATH") or ("/data/users.db" if os.path.isdir("/data") else os.path.join(BASE_DIR, "users.db"))
+
+def db():
+    conn = sqlite3.connect(DB_PATH, timeout=20)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
+    with db() as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'user',
+            created_at TEXT NOT NULL
+        )""")
+        admin_name = os.environ.get("ADMIN_USERNAME", "admin").strip().lower()
+        admin_pass = os.environ.get("DASHBOARD_PASSWORD", "")
+        if admin_pass:
+            row = conn.execute("SELECT id FROM users WHERE username=?", (admin_name,)).fetchone()
+            if row:
+                conn.execute("UPDATE users SET password_hash=?, role='admin' WHERE username=?",
+                             (generate_password_hash(admin_pass), admin_name))
+            else:
+                conn.execute("INSERT INTO users(username,password_hash,role,created_at) VALUES(?,?,?,?)",
+                             (admin_name, generate_password_hash(admin_pass), "admin", time.strftime("%Y-%m-%d %H:%M:%S")))
+
+init_db()
 
 def add_log(line):
     stamp = time.strftime("%H:%M:%S")
@@ -37,6 +68,14 @@ def read_output(proc):
 
 def bot_running():
     return BOT is not None and BOT.poll() is None
+
+def admin_required(fn):
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        if session.get("role") != "admin":
+            return jsonify({"error": "Admin permission required"}), 403
+        return fn(*args, **kwargs)
+    return wrapped
 
 def login_required(fn):
     @wraps(fn)
@@ -70,18 +109,49 @@ def health():
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    if session.get("authenticated"):
+        return redirect(url_for("home"))
+    error = None
     if request.method == "POST":
-        expected = os.environ.get("DASHBOARD_PASSWORD", "")
-        if not expected:
-            return render_template("login.html", error="Set DASHBOARD_PASSWORD in your hosting environment first.")
-        supplied = request.form.get("password", "")
-        if secrets.compare_digest(supplied, expected):
+        username = request.form.get("username", "").strip().lower()
+        password = request.form.get("password", "")
+        with db() as conn:
+            user = conn.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
+        if user and check_password_hash(user["password_hash"], password):
             session.clear()
             session["authenticated"] = True
+            session["username"] = user["username"]
+            session["role"] = user["role"]
             session["csrf"] = secrets.token_urlsafe(32)
             return redirect(url_for("home"))
-        return render_template("login.html", error="Incorrect password.")
-    return render_template("login.html", error=None)
+        error = "Invalid username or password."
+    return render_template("login.html", error=error)
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if session.get("authenticated"):
+        return redirect(url_for("home"))
+    error = None
+    success = None
+    if request.method == "POST":
+        username = request.form.get("username", "").strip().lower()
+        password = request.form.get("password", "")
+        confirm = request.form.get("confirm", "")
+        if not re.fullmatch(r"[a-z0-9_]{3,24}", username):
+            error = "Username must be 3–24 characters (letters, numbers, underscore)."
+        elif len(password) < 8:
+            error = "Password must be at least 8 characters."
+        elif password != confirm:
+            error = "Passwords do not match."
+        else:
+            try:
+                with db() as conn:
+                    conn.execute("INSERT INTO users(username,password_hash,role,created_at) VALUES(?,?,?,?)",
+                                 (username, generate_password_hash(password), "user", time.strftime("%Y-%m-%d %H:%M:%S")))
+                success = "Registration complete. You can now log in."
+            except sqlite3.IntegrityError:
+                error = "That username is already registered."
+    return render_template("register.html", error=error, success=success)
 
 @app.post("/logout")
 @login_required
@@ -93,11 +163,12 @@ def logout():
 @app.get("/")
 @login_required
 def home():
-    return render_template("index.html", csrf=session.get("csrf", ""))
+    return render_template("index.html", csrf=session.get("csrf", ""), username=session.get("username", ""), role=session.get("role", "user"))
 
 
 @app.post("/api/accounts/import")
 @login_required
+@admin_required
 @csrf_required
 def import_accounts():
     upload = request.files.get("accounts")
@@ -137,12 +208,14 @@ def status():
 
 @app.get("/api/logs")
 @login_required
+@admin_required
 def logs():
     with LOCK:
         return jsonify({"lines": list(LOGS)})
 
 @app.post("/api/start")
 @login_required
+@admin_required
 @csrf_required
 def start():
     global BOT, READER, STARTED_AT
@@ -167,6 +240,7 @@ def start():
 
 @app.post("/api/stop")
 @login_required
+@admin_required
 @csrf_required
 def stop():
     global BOT
@@ -188,6 +262,7 @@ def stop():
 
 @app.post("/api/restart")
 @login_required
+@admin_required
 @csrf_required
 def restart():
     global BOT
