@@ -997,7 +997,8 @@ def _raw_fields_multi(buf: bytes) -> dict:
     return out
 
 def _extract_member_glory(raw_bytes: bytes) -> Dict[str, int]:
-    res: Dict[str, int] = {}    if not raw_bytes or len(raw_bytes) < 6:
+    res: Dict[str, int] = {}
+    if not raw_bytes or len(raw_bytes) < 6:
         return res
     for off in (0, 64, 48, 32, 16):
         if len(raw_bytes) <= off + 4:
