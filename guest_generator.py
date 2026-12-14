@@ -65,25 +65,6 @@ class Config:
     NICK_PREFIX = "zx24"
 
 
-# Regional IP pools for authentic MajorLogin registration
-REGIONAL_IPS = {
-    "BD": ["103.145.210.140", "103.191.178.178", "103.191.179.228", "103.205.180.12", "103.108.144.50"],
-    "IND": ["103.212.144.10", "49.36.128.45", "106.51.72.18", "117.211.89.20"],
-    "ME": ["178.130.120.15", "82.167.12.33", "212.100.220.14"],
-    "SG": ["103.252.112.5", "118.189.15.22", "165.225.112.44"],
-    "ID": ["103.10.66.12", "180.252.88.19", "114.124.200.55"],
-    "PK": ["110.37.224.15", "182.185.120.25"],
-}
-
-REGIONAL_AREAS = {
-    "BD": [("Dhaka", "A"), ("Chittagong", "B"), ("Rajshahi", "C"), ("Sylhet", "E"), ("Khulna", "D")],
-    "IND": [("Mumbai", "A"), ("Delhi", "B"), ("Bangalore", "C"), ("Kolkata", "D")],
-    "ME": [("Riyadh", "A"), ("Dubai", "B"), ("Jeddah", "C"), ("Cairo", "D")],
-    "SG": [("Singapore", "A")],
-    "ID": [("Jakarta", "A"), ("Surabaya", "B"), ("Bandung", "C")],
-    "PK": [("Karachi", "A"), ("Lahore", "B"), ("Islamabad", "C")],
-}
-
 DEVICES = [
     ("Asus ASUS_AI2501_B", "Android OS 12 / API-31 (SP1A.210812.016.C2)", "Adreno (TM) 640", "OpenGL ES 3.2"),
     ("Redmi Note 12 Pro", "Android OS 13 / API-33 (TP1A.220624.014)", "Adreno (TM) 618", "OpenGL ES 3.2"),
@@ -268,7 +249,7 @@ def fetch_version_config(region: str = "BD", session: Optional[requests.Session]
     s = session or requests.Session()
     res = ("OB55", "1.132.21", "https://loginbp.ppmainecoonghj.com/", "https://ffmconnect.ppmainecoonghj.com", app_version)
     try:
-        r = s.get(url, timeout=5, verify=False)
+        r = s.get(url, timeout=5, verify=True)
         if r.status_code == 200:
             j = r.json()
             server_url = j.get("server_url") or "https://loginbp.ppmainecoonghj.com/"
@@ -330,14 +311,7 @@ def build_login_and_data_payloads(
     now_str_val = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
     reg_upper = region.upper()
-    if not client_ip or client_ip == "direct":
-        ip_pool = REGIONAL_IPS.get(reg_upper, REGIONAL_IPS["BD"])
-        client_ip = random.choice(ip_pool)
-
     major_login = dict(_REAL_CLIENT_PROFILE)
-    area_city, area_state = random.choice(REGIONAL_AREAS.get(reg_upper, REGIONAL_AREAS["BD"]))
-    major_login[90] = area_city
-    major_login[91] = area_state
     major_login[107] = _VERCFG_SIGN_CACHE.get(reg_upper, DEFAULT_VERCFG_SIGN)
     if isinstance(device_profile, dict):
         if device_profile.get("system_software"): major_login[8] = str(device_profile["system_software"])
@@ -416,7 +390,7 @@ class GarenaClient:
 
         for _ in range(retries):
             try:
-                resp = self.session.post(url, headers=headers, data=data_str, verify=False, timeout=6)
+                resp = self.session.post(url, headers=headers, data=data_str, verify=True, timeout=6)
                 if resp.status_code == 200:
                     rj = resp.json()
                     uid = rj.get("data", {}).get("uid") or rj.get("uid")
@@ -445,7 +419,7 @@ class GarenaClient:
         }
         for _ in range(retries):
             try:
-                resp = self.session.post(url, headers=headers, json=body, verify=False, timeout=6)
+                resp = self.session.post(url, headers=headers, json=body, verify=True, timeout=6)
                 if resp.status_code == 200:
                     rj = resp.json()
                     data = rj.get("data", {})
@@ -490,7 +464,7 @@ class GarenaClient:
         }
         for _ in range(2):
             try:
-                resp = self.session.post(url, headers=hdrs, data=payload, verify=False, timeout=8)
+                resp = self.session.post(url, headers=hdrs, data=payload, verify=True, timeout=8)
                 if resp.status_code == 200:
                     return True
             except Exception:
@@ -513,7 +487,7 @@ class GarenaClient:
         }
         for _ in range(retries):
             try:
-                resp = self.session.post(url, headers=hdrs, data=payload, verify=False, timeout=8)
+                resp = self.session.post(url, headers=hdrs, data=payload, verify=True, timeout=8)
                 if resp.status_code != 200 or len(resp.content) < 40:
                     continue
                 if b"Protection Bypass" in resp.content or b"account banned" in resp.content.lower():
@@ -564,7 +538,7 @@ class GarenaClient:
             "X-Unity-Version": Config.UNITY_VERSION,
         }
         try:
-            r = self.session.post(url, data=payload, headers=hdrs, verify=False, timeout=6)
+            r = self.session.post(url, data=payload, headers=hdrs, verify=True, timeout=6)
             return r.status_code == 200
         except Exception:
             return False
@@ -587,7 +561,7 @@ class GarenaClient:
             "X-Unity-Version": Config.UNITY_VERSION,
         }
         try:
-            r = self.session.post(url, headers=hdrs, data=payload, verify=False, timeout=6)
+            r = self.session.post(url, headers=hdrs, data=payload, verify=True, timeout=6)
             return r.status_code == 200
         except Exception:
             return False
@@ -607,7 +581,7 @@ class GarenaClient:
             "X-EP-Counter": "1",
         }
         try:
-            resp = self.session.post(url, headers=hdrs, data=payload, verify=False, timeout=10)
+            resp = self.session.post(url, headers=hdrs, data=payload, verify=True, timeout=10)
             if resp.status_code != 200 or len(resp.content) < 50:
                 return None
             for off in [0, 64, 48, 32, 16, 8, 4]:
@@ -693,7 +667,7 @@ class AccountGenerator:
                 open_id = tok["open_id"]
                 access_token = tok["access_token"]
                 platform = tok.get("platform", 4)
-                client_ip = random.choice(REGIONAL_IPS.get(region.upper(), REGIONAL_IPS["BD"]))
+                client_ip = None
                 device_id = f"Google|{uuid.uuid4()}"
                 dev_tuple = random.choice(DEVICES)
                 dev_prof = {
