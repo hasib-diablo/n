@@ -2894,10 +2894,10 @@ setInterval(()=>{
     const home = document.getElementById("page-home");
     if(home && !home.classList.contains("active")) return;
     loadBots();
-}, 3000);
+}, 8000);
 setInterval(()=>{
     if(document.visibilityState === "visible") loadMe();
-}, 25000);
+}, 60000);
 document.addEventListener("visibilitychange", ()=>{
     if(document.visibilityState === "visible") loadBots();
 });
