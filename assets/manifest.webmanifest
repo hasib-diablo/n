@@ -1,0 +1,16 @@
+{
+  "name": "DIABLO GLORY",
+  "short_name": "DIABLO",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080611",
+  "theme_color": "#080611",
+  "icons": [
+    {
+      "src": "/assets/diablo-app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
