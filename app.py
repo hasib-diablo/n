@@ -4024,7 +4024,8 @@ async def api_admin_clear_old_tasks(request):
                 coupon.pop("task_id", None)
                 coupon.pop("completed_at", None)
                 coupon["status"] = "unused"
-                released_count += 1        save_users(users)
+                released_count += 1
+        save_users(users)
         save_coupons(coupons)
         _save_task_links([])
     return aiohttp.web.json_response({
