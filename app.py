@@ -1994,7 +1994,8 @@ async def run_account_worker(account_data: dict, auth_uid: str, region_override:
             # Invite other 3 bots in group
             invite_targets = [int(p["account_id"]) for u, p in peers_copy.items() if u != uid_str and str(p.get("account_id")).isdigit()]
             for tuid in invite_targets:
-                try:                    inv = invite_player_in_team(tuid, key, iv, region=region)
+                try:
+                    inv = invite_player_in_team(tuid, key, iv, region=region)
                     if not writer.is_closing():
                         writer.write(inv)
                         await writer.drain()
