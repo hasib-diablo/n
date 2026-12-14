@@ -971,4 +971,23 @@ class AccountGenerator:
         active_mode: bool = True,
         callback=None,
     ) -> List[Dict[str, Any]]:
-        """
+        """Generate a batch of guest accounts using the configured account flow."""
+        results: List[Dict[str, Any]] = []
+        if callback:
+            mode_label = "Active" if active_mode else "Non-Active"
+            callback(f"Initializing DIABLO {mode_label} guest generation ({count} accounts, region: {region})...")
+
+        for idx in range(1, count + 1):
+            if callback:
+                callback(f"[Account {idx}/{count}] Generating guest credentials ({prefix}_ prefix)...")
+            account = cls.create_one(region=region, prefix=prefix, active_mode=active_mode)
+            if account:
+                results.append(account)
+                if callback:
+                    callback(f"[Account {idx}/{count}] Created: {account.get('name')} | UID: {account.get('uid')} | Status: {account.get('status')}")
+            elif callback:
+                callback(f"[Account {idx}/{count}] Generation failed.")
+
+        if callback:
+            callback(f"Generated {len(results)}/{count} DIABLO accounts.")
+        return results
