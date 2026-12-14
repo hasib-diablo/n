@@ -68,6 +68,7 @@ import reqClan_pb2
 import infoClan_pb2
 from message_ids import MESSAGE_ID_TO_NAME
 from guest_generator import AccountGenerator, build_login_and_data_payloads
+from diablo_guest_generator import AccountGenerator as UploadedGuestGenerator
 
 # ==================== CONFIGURATION ====================
 CURRENT_DIR = os.environ.get("DIABLO_BASE_DIR") or os.path.dirname(os.path.abspath(__file__))
@@ -2294,14 +2295,14 @@ async def create_four_accounts(region: str, clan_id: str, count: int = 4, passwo
         accounts = []
         seen_uids = set()
 
-        async def _run_generator(label: str, active_mode: bool, needed: int):
+        async def _run_generator(label: str, active_mode: bool, needed: int, generator_cls=AccountGenerator):
             if needed <= 0:
                 return []
             _prog(f"[DIABLO GENERATOR] {label}: requesting {needed} account(s)...")
             try:
                 result = await loop.run_in_executor(
                     None,
-                    lambda: AccountGenerator.generate_batch(
+                    lambda: generator_cls.generate_batch(
                         count=needed,
                         region=region,
                         prefix="DIABLO",
@@ -2323,13 +2324,13 @@ async def create_four_accounts(region: str, clan_id: str, count: int = 4, passwo
                 _prog(f"[GENERATOR WARNING] {label} failed: {type(gen_error).__name__}")
                 return []
 
-        primary = await _run_generator("Primary Active Generator", True, count)
+        primary = await _run_generator("Uploaded DIABLO Guest Generator", True, count, UploadedGuestGenerator)
         accounts.extend(primary[:count])
 
         if len(accounts) < count:
             missing = count - len(accounts)
             _prog(f"[FALLBACK] Primary returned {len(accounts)}/{count}; switching to Standard Guest Generator for {missing} remaining slot(s).")
-            fallback = await _run_generator("Fallback Standard Generator", False, missing)
+            fallback = await _run_generator("Existing Guest Generator Fallback", False, missing, AccountGenerator)
             accounts.extend(fallback[:missing])
 
         if len(accounts) < count:
