@@ -1996,4 +1996,948 @@ function renderClanBundleParts(cid, clanTeams, accs, logs, statsData){
     const clanWeeklyGlory = Number(cInfo.weekly_glory || 0);
     const weeklyGained = Number(cInfo.weekly_gained || 0);
 
-    let groupGlorySum = 0;
+    let groupGlorySum = 0;    let groupGainedSum = 0;
+    let matchesDoneSum = 0;
+    let activeMatchesSum = 0;
+    let maxUptimeSec = 1;
+    const grpNodes = clanTeams.map(t => {
+        const gid = String(t.group_id || t.clan_id || cid);
+        const gg = Number(t.group_glory || 0);
+        const gGain = Number(t.group_glory_gained || 0);
+        groupGlorySum += gg;
+        groupGainedSum += gGain;
+        matchesDoneSum += Number(t.matches_played || 0);
+        activeMatchesSum += Number(t.active_matches || 0);
+        maxUptimeSec = Math.max(maxUptimeSec, Number(t.uptime_seconds || 1));
+        return { gid, gg, gGain, team: t };
+    });
+    const gloryPerHour = groupGainedSum > 0 ? Math.round(groupGainedSum / Math.max(0.05, maxUptimeSec / 3600)) : 0;
+    const syncTimeStr = (cInfo.sync_ok && cInfo.updated_at)
+        ? ("Synced: " + new Date(Number(cInfo.updated_at) * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"}))
+        : "Pending live sync...";
+
+    const svgH = Math.max(96, grpNodes.length * 76);
+    const startY = svgH / 2;
+    const svgPaths = grpNodes.map((g, i) => {
+        const endY = ((i + 0.5) / grpNodes.length) * svgH;
+        const d = `M 0 ${startY.toFixed(1)} C 34 ${startY.toFixed(1)}, 34 ${endY.toFixed(1)}, 68 ${endY.toFixed(1)}`;
+        return `<path class="map-dash-path" d="${d}"/><circle r="3" fill="#34d399"><animateMotion dur="2.8s" repeatCount="indefinite" path="${d}"/></circle>`;
+    }).join("");
+
+    const mapNodesHtml = grpNodes.map(g => {
+        const t = g.team;
+        const active = Number(t.active_matches || 0);
+        const stTxt = active > 0 ? `IN MATCH (${active})` : `${Number(t.alive_bots||0)}/${Number(t.count||4)} LIVE`;
+        return `<div class="map-grp-node" onclick="document.getElementById('clan-${escAttr(g.gid)}').scrollIntoView({behavior:'smooth',block:'center'})">
+            <div class="st"><i></i><span>${esc(stTxt)}</span></div>
+            <div class="gid">SQUAD #${esc(g.gid)}</div>
+            <div class="glv">${g.gg.toLocaleString()} glory</div>
+            <div class="vw">${g.gGain > 0 ? `+${g.gGain.toLocaleString()} session` : `${Number(t.matches_played||0)} matches`}</div>
+        </div>`;
+    }).join("");
+
+    const cardsHtml = clanTeams.map(t => renderGuildCard(t, accs, logs, statsData)).join("");
+
+    const hero = `
+        <div class="clan-hero">
+            <div class="ch-pill"><i class="fa-solid fa-star"></i>${activeMatchesSum > 0 ? `${activeMatchesSum} LIVE MATCHES` : `${clanTeams.length} SQUAD${clanTeams.length > 1 ? "S" : ""}`}</div>
+            <div class="ch-top">
+                <div class="ch-left">
+                    <div class="ch-avatar"><img src="/assets/diablo-app-icon.svg" alt=""><span class="lv">LV.${lv}</span></div>
+                    <div style="min-width:0">
+                        <div class="ch-title">${esc(clanName)}</div>
+                        ${slogan ? `<div class="ch-slogan">"${esc(slogan)}"</div>` : ""}
+                        <div class="ch-subid"><span>ID: <b>${esc(cid)}</b></span><span>•</span><span>${esc(region)}</span><span>•</span><span>${clanTeams.length} SQUAD${clanTeams.length > 1 ? "S" : ""}</span></div>
+                        <div class="ch-actions">
+                            <button type="button" class="ch-sync-btn" onclick="refreshClanLive('${escAttr(cid)}','${escAttr(region)}',this)"><i class="fa-solid fa-arrows-rotate"></i>Sync Guild Info</button>
+                            <button type="button" class="ch-sync-btn" onclick="resetClanBaseline('${escAttr(cid)}','${escAttr(region)}')" title="Set current glory as Started / Was baseline"><i class="fa-solid fa-flag-checkered"></i>Reset Start</button>
+                            <span class="ch-sync-meta">${esc(syncTimeStr)}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="ch-bot-metrics">
+                <div class="ch-big-glory">
+                    <div class="lbl">Clan total glory (live guild)</div>
+                    <div class="val">${clanTotalGlory.toLocaleString()}</div>
+                    <div class="sub">Weekly: ${clanWeeklyGlory.toLocaleString()} · Week gain +${weeklyGained.toLocaleString()}${gloryPerHour > 0 ? ` · ${gloryPerHour.toLocaleString()}/h` : ""}</div>
+                </div>
+                <div class="ch-right-stats">
+                    <div class="ch-rstat"><div class="l"><i class="fa-solid fa-users"></i> Members</div><div class="v">${membersNum}/${capacity}</div></div>
+                    <div class="ch-rstat"><div class="l"><i class="fa-solid fa-crown"></i> Captain</div><div class="v">${esc(captainUid)}</div></div>
+                    <div class="ch-rstat"><div class="l"><i class="fa-solid fa-trophy"></i> Bots Glory</div><div class="v gold">${groupGlorySum.toLocaleString()}</div></div>
+                </div>
+            </div>
+        </div>`;
+
+    const map = `
+        <div class="clan-map-wrap">
+            <div class="clan-map-head"><span>CLAN · GROUP MAP</span><span>${clanTeams.length} running · ${activeMatchesSum} active UDP</span></div>
+            <div class="clan-map-grid">
+                <div class="map-clan-box">
+                    <div class="ey">CLAN</div>
+                    <div class="nm">${esc(clanName)}</div>
+                    <div class="id">ID: ${esc(cid)}</div>
+                    <div class="wl">Weekly glory</div>
+                    <div class="wv">${clanWeeklyGlory.toLocaleString()}</div>
+                </div>
+                <svg class="map-svg" viewBox="0 0 68 ${svgH}" preserveAspectRatio="none">${svgPaths}</svg>
+                <div class="map-groups-col">${mapNodesHtml}</div>
+            </div>
+        </div>`;
+
+    const mapSig = `${clanName}|${clanWeeklyGlory}|${activeMatchesSum}|` + grpNodes.map(g => `${g.gid}:${g.gg}:${Number(g.team.active_matches||0)}`).join(",");
+    const chart = renderGloryChartCard(cid, cInfo, groupGlorySum, matchesDoneSum, activeMatchesSum);
+    return { hero, map, mapSig, chart, cards: cardsHtml };
+}
+
+function _isBotAliveStatus(st){
+    return ["ONLINE","IN_MATCH","SEARCHING","IN_TEAM","JOINING","CONNECTING"].some(k => st.includes(k));
+}
+
+function renderGuildCard(team, accs, logs, statsData){
+    const clanId = String(team.clan_id || team.guild_id || "");
+    const groupId = String(team.group_id || clanId);
+    const region = String(team.region || "BD").toUpperCase();
+    const botIds = new Set([
+        ...(team.uids || []).map(String),
+        ...(team.account_ids || []).map(String),
+        ...((team.accounts || []).map(a => String(a.uid || a.account_id || "")))
+    ]);
+
+    const accById = {};
+    (accs || []).forEach(a => {
+        if (a.uid) accById[String(a.uid)] = a;
+        if (a.auth_uid) accById[String(a.auth_uid)] = a;
+        if (a.account_id) accById[String(a.account_id)] = a;
+    });
+
+    const baseBots = (team.bots_live && team.bots_live.length > 0) ? team.bots_live : [];
+    const bots = baseBots.map(b => {
+        const live = accById[String(b.uid)] || accById[String(b.auth_uid)] || {};
+        return Object.assign({}, b, {
+            status: live.status || b.status || "CONNECTING",
+            is_paused: (live.is_paused !== undefined) ? live.is_paused : b.is_paused,
+            active_matches: (live.active_matches !== undefined) ? Number(live.active_matches || 0) : Number(b.active_matches || 0),
+            matches_played: (live.matches_played !== undefined || live.matches !== undefined) ? Number(live.matches_played ?? live.matches ?? 0) : Number(b.matches_played || 0),
+            level: Number(live.level || b.level || 2),
+            exp: Number(live.exp || b.exp || 48),
+            gained_exp: Number(live.gained_exp ?? b.gained_exp ?? 0),
+            last_match_time: live.last_match_time || b.last_match_time || "Ready",
+            clan_glory: Number(b.clan_glory || 0),
+            gained_glory: Number(b.gained_glory || 0),
+            in_guild: Boolean(b.in_guild),
+        });
+    });
+
+    const totalBots = team.count || bots.length || 0;
+    const onlineBots = bots.filter(b => {
+        const st = String(b.status || "").toUpperCase();
+        return !b.is_paused && _isBotAliveStatus(st);
+    });
+    const inMatchBots = onlineBots.filter(b => String(b.status || "").toUpperCase().includes("IN_MATCH") || (b.active_matches || 0) > 0);
+    const searchingBots = onlineBots.filter(b => String(b.status || "").toUpperCase().includes("SEARCHING"));
+    const connectingBots = onlineBots.filter(b => {
+        const st = String(b.status || "").toUpperCase();
+        return st.includes("CONNECT") || st.includes("IN_TEAM") || st.includes("JOINING");
+    });
+    const isPaused = bots.length > 0 && bots.every(b => b.is_paused || String(b.status || "").toUpperCase() === "PAUSED");
+
+    const activeMatches = bots.length > 0 ? Math.max(0, ...bots.map(b => Number(b.active_matches || 0))) : Number(team.active_matches || 0);
+    const matchesDone = bots.length > 0 ? Math.max(0, ...bots.map(b => Number(b.matches_played || 0))) : Number(team.matches_played || 0);
+    const squadGlorySum = bots.reduce((s, b) => s + Number(b.clan_glory || 0), 0);
+    const squadGainedSum = bots.reduce((s, b) => s + Number(b.gained_glory || 0), 0);
+    const displaySquadGlory = Number(team.group_glory !== undefined ? team.group_glory : squadGlorySum);
+    const displaySquadGained = Number(team.group_glory_gained !== undefined ? team.group_glory_gained : squadGainedSum);
+    const guildMatchedCount = bots.filter(b => b.in_guild).length;
+    const maxM = (window.maxConcurrentMatches !== undefined) ? Number(window.maxConcurrentMatches) : 0;
+
+    let runningBadge = "";
+    if (activeMatches > 0 || inMatchBots.length > 0) {
+        const capTxt = maxM > 0 ? `${activeMatches}/${maxM}` : `${activeMatches}`;
+        runningBadge = `<div class="gc-running" style="background:rgba(75,216,208,.14);border-color:rgba(75,216,208,.4);color:#4bd8d0"><span class="d" style="background:#4bd8d0;box-shadow:0 0 8px #4bd8d0"></span>IN MATCH (${capTxt})</div>`;
+    } else if (searchingBots.length > 0) {
+        runningBadge = `<div class="gc-running"><span class="d"></span>SEARCHING</div>`;
+    } else if (connectingBots.length > 0) {
+        runningBadge = `<div class="gc-running" style="background:rgba(255,184,77,.12);border-color:rgba(255,184,77,.35);color:#ffd27d"><span class="d" style="background:#ffb84d;box-shadow:0 0 8px #ffb84d"></span>CONNECTING</div>`;
+    } else if (onlineBots.length > 0) {
+        runningBadge = `<div class="gc-running"><span class="d"></span>RUNNING</div>`;
+    } else if (isPaused) {
+        runningBadge = `<div class="gc-running" style="background:rgba(255,184,77,.1);border-color:rgba(255,184,77,.3);color:#ffb84d"><span class="d" style="background:#ffb84d;box-shadow:0 0 8px #ffb84d"></span>PAUSED</div>`;
+    } else {
+        runningBadge = `<div class="gc-running" style="background:rgba(255,100,124,.12);border-color:rgba(255,100,124,.35);color:#ff647c"><span class="d" style="background:#ff647c;box-shadow:0 0 8px #ff647c;animation:none"></span>DISCONNECTED</div>`;
+    }
+
+    const alive = onlineBots.length;
+    const uptimeSeconds = Number(team.uptime_seconds || (statsData && statsData.uptime) || 0);
+    const uptimeStr = fmtUptime(uptimeSeconds);
+
+    let lastMatch = "Waiting...";
+    bots.forEach(b => {
+        if(b.last_match_time && b.last_match_time !== "Running..." && b.last_match_time !== "Ready") lastMatch = b.last_match_time;
+    });
+    if (activeMatches > 0) {
+        lastMatch = `${activeMatches} Live`;
+    }
+
+    const goalPct = totalBots > 0 ? Math.max(8, Math.round((guildMatchedCount / totalBots) * 100)) : 0;
+
+    const idArr = [...botIds].filter(Boolean);
+    let latestMsg = "";
+    for (let i = (logs || []).length - 1; i >= 0; i--) {
+        const m = String((logs[i] && logs[i].message) || "");
+        if (m && (idArr.some(id => m.includes(id)) || m.includes(groupId))) {
+            latestMsg = `${logs[i].time || ""} ${m}`.trim();
+            break;
+        }
+    }
+
+    const botChipsHtml = bots.slice(0, 4).map(b => {
+        const st = String(b.status || "CONNECTING").toUpperCase();
+        const am = Number(b.active_matches || 0);
+        const mp = Number(b.matches_played || 0);
+        const bg = Number(b.clan_glory || 0);
+        const lv = Number(b.level || 2);
+        let cls = "ok";
+        let lbl = "Online";
+        if (b.is_paused || st === "PAUSED") { cls = "warn"; lbl = "Paused"; }
+        else if (am > 0 || st.includes("IN_MATCH")) { cls = "match"; lbl = maxM > 0 ? `${am}/${maxM} Live` : `${am} Live`; }
+        else if (st.includes("SEARCH")) { cls = "ok"; lbl = "Searching"; }
+        else if (st.includes("IN_TEAM")) { cls = "warn"; lbl = "In Team"; }
+        else if (st.includes("CONNECT") || st.includes("JOIN")) { cls = "warn"; lbl = "Connecting"; }
+        else if (st.includes("OFFLINE")) { cls = "err"; lbl = "Offline"; }
+        else if (st.includes("ERR")) { cls = "err"; lbl = "Error"; }
+        const gloryTxt = b.in_guild ? `${bg.toLocaleString()} G` : `0 G`;
+        const gloryCls = b.in_guild ? "bg" : "bg pending";
+        return `<div class="gc-bot-tile" title="UID: ${escAttr(b.uid)} | Guild Glory: ${bg} | Matches Done: ${mp}">
+            <div class="gc-bot-top"><span class="bn">${esc(b.nickname || b.uid)}</span><span class="dotpill ${cls}"><i></i>${esc(lbl)}</span></div>
+            <div class="gc-bot-btm"><span>Lv.${lv} · ${mp} done</span><span class="${gloryCls}">${gloryTxt}</span></div>
+        </div>`;
+    }).join("");
+
+    const sqKey = escAttr(groupId);
+    const prevSum = Number((window._prevSquadGlory && window._prevSquadGlory[sqKey]) ?? displaySquadGlory);
+    if (!window._prevSquadGlory) window._prevSquadGlory = {};
+    window._prevSquadGlory[sqKey] = displaySquadGlory;
+
+    return `
+    <div class="guild-card" id="clan-${sqKey}">
+        <div class="gc-head">
+            <div class="gc-head-l">
+                <span class="gc-sq-id">Squad #${esc(groupId)}</span>
+                <span class="gc-subdot"><b>${esc(region)}</b>·<span>${totalBots} bots</span></span>
+            </div>
+            <div>${runningBadge}</div>
+        </div>
+        <div class="gc-strip">
+            <div class="gc-kpi-cell">
+                <div class="k">Squad</div>
+                <div class="v">${alive}/${totalBots}</div>
+                <div class="s">${guildMatchedCount}/${totalBots} in guild</div>
+            </div>
+            <div class="gc-kpi-cell">
+                <div class="k">Matches</div>
+                <div class="v cyan">${activeMatches} Live</div>
+                <div class="s">${matchesDone} completed</div>
+            </div>
+            <div class="gc-kpi-cell">
+                <div class="k">Glory</div>
+                <div class="v gold glory-anim" data-from="${prevSum}" data-to="${displaySquadGlory}">${displaySquadGlory.toLocaleString()}</div>
+                <div class="s">${displaySquadGained > 0 ? `+${displaySquadGained.toLocaleString()} today` : "Live guild"}</div>
+            </div>
+            <div class="gc-kpi-cell">
+                <div class="k">Uptime</div>
+                <div class="v">${uptimeStr}</div>
+                <div class="s">${matchesDone > 0 ? `Last: ${esc(lastMatch)}` : "Active"}</div>
+            </div>
+        </div>
+        <div class="gc-thin-bar"><i style="width:${goalPct}%"></i></div>
+        ${botChipsHtml ? `<div class="gc-bots-row">${botChipsHtml}</div>` : ""}
+        ${latestMsg ? `<div class="gc-feed-line"><i></i><span>${esc(latestMsg)}</span></div>` : ""}
+        <div class="gc-bar-actions">
+            <button type="button" class="gc-pill-btn accent" onclick="restartGuild('${sqKey}')"><i class="fa-solid fa-rotate"></i>Restart</button>
+            <button type="button" class="gc-pill-btn" onclick="togglePauseGuild('${sqKey}')"><i class="fa-solid ${isPaused ? "fa-play" : "fa-pause"}"></i>${isPaused ? "Resume" : "Pause"}</button>
+            <button type="button" class="gc-pill-btn" onclick="showGuildDetails('${sqKey}')"><i class="fa-solid fa-sliders"></i>Details</button>
+            <button type="button" class="gc-pill-btn emerald" onclick="showSquadInfo('${sqKey}','${escAttr(clanId)}')"><i class="fa-solid fa-id-card"></i>Squad</button>
+            <button type="button" class="gc-pill-btn del-ic" title="Delete Squad" onclick="deleteGuild('${sqKey}')"><i class="fa-solid fa-trash"></i></button>
+        </div>
+    </div>`;
+}
+
+function fmtUptime(s){
+    s = Math.max(0, Math.floor(s));
+    if(s < 60) return s + "s";
+    if(s < 3600) return Math.floor(s/60) + "m";
+    const h = Math.floor(s/3600);
+    const m = Math.floor((s%3600)/60);
+    if(h < 24) return h + "h " + m + "m";
+    const d = Math.floor(h/24);
+    return d + "d " + (h%24) + "h";
+}
+
+// Guild / Squad actions (per group_id)
+function _findSquad(groupOrClanId){
+    return currentClans.find(t => String(t.group_id || t.clan_id) === String(groupOrClanId))
+        || currentClans.find(t => String(t.clan_id) === String(groupOrClanId));
+}
+
+async function refreshClanLive(clanId, region, btn){
+    if(btn){ btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>Syncing...'; }
+    try{
+        const r = await fetch("/api/clan/info?clan_id=" + encodeURIComponent(clanId) + "&region=" + encodeURIComponent(region || "BD") + "&refresh=1");
+        const d = await r.json();
+        if(d.ok && d.sync_ok){
+            clanNameCache.set(String(clanId), d.clan_name || ("Guild " + clanId));
+            toast("Guild info synced live", "success");
+            await loadBots();
+        } else if(d.ok){
+            toast("Waiting for live bot token to sync guild", "info");
+            await loadBots();
+        } else {
+            toast("Guild sync failed", "error");
+        }
+    }catch(e){ toast("Network error", "error"); }
+    finally {
+        if(btn){ btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-arrows-rotate"></i>Sync Guild Info'; }
+    }
+}
+
+async function togglePauseAllUser(){
+    if(!currentClans || currentClans.length === 0) return;
+    const allP = currentClans.every(t => (t.bots_live||[]).length > 0 && (t.bots_live||[]).every(b => b.is_paused || String(b.status||"").toUpperCase() === "PAUSED"));
+    const act = allP ? "resume" : "pause";
+    for(const t of currentClans){
+        const gid = String(t.group_id || t.clan_id || "");
+        if(!gid) continue;
+        try{ await fetch("/api/team/action", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({group_id: gid, action: act})}); }catch(e){}
+    }
+    toast(allP ? "Resumed all squads" : "Paused all squads", "info");
+    setTimeout(loadBots, 600);
+}
+
+async function resetClanBaseline(clanId, region){
+    const ok = await uiConfirm({
+        eyebrow: "Session Baseline",
+        title: "Reset Started Glory?",
+        meta: "Guild " + clanId + " · " + (region || "BD"),
+        message: "This sets your current live glory as the new Started Glory / Was baseline for tracking this session.",
+        confirmText: "Reset Start",
+        icon: "fa-flag-checkered"
+    });
+    if(!ok) return;
+    try{
+        const r = await fetch("/api/clan/reset_baseline", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({clan_id: clanId, region: region || "BD"})});
+        const d = await r.json();
+        if(d.ok){
+            toast("Started Glory baseline updated", "success");
+            await loadBots();
+        } else {
+            toast(d.error || "Reset failed", "error");
+        }
+    }catch(e){ toast("Network error", "error"); }
+}
+
+let _DIABLOConfirmResolve = null;
+function _closeUiConfirm(val){
+    const bg = document.getElementById("DIABLO-confirm-bg");
+    if(bg) bg.classList.remove("active");
+    if(_DIABLOConfirmResolve){ const fn = _DIABLOConfirmResolve; _DIABLOConfirmResolve = null; fn(Boolean(val)); }
+}
+function uiConfirm(opts){
+    const o = typeof opts === "string" ? { message: opts } : (opts || {});
+    const bg = document.getElementById("DIABLO-confirm-bg");
+    if(!bg) return Promise.resolve(false);
+    document.getElementById("DIABLO-pop-ey").innerText = o.eyebrow || "Confirm Action";
+    document.getElementById("DIABLO-pop-tt").innerText = o.title || "Are you sure?";
+    document.getElementById("DIABLO-pop-msg").innerText = o.message || "";
+    const card = document.getElementById("DIABLO-pop-card");
+    const metaEl = document.getElementById("DIABLO-pop-meta");
+    const ic = document.getElementById("DIABLO-pop-ic");
+    const okBtn = document.getElementById("DIABLO-pop-ok");
+    const cancelBtn = document.getElementById("DIABLO-pop-cancel");
+    if(card) card.className = "DIABLO-pop-card" + (o.danger ? " danger" : "");
+    if(metaEl){
+        if(o.meta){ metaEl.innerHTML = `<span>${esc(o.meta)}</span><span>${esc(o.metaRight || "")}</span>`; metaEl.classList.add("show"); }
+        else { metaEl.innerHTML = ""; metaEl.classList.remove("show"); }
+    }
+    ic.className = "DIABLO-pop-ic" + (o.danger ? " danger" : "");
+    ic.innerHTML = `<i class="fa-solid ${o.icon || (o.danger ? "fa-trash-can" : "fa-rotate")}"></i>`;
+    okBtn.className = "DIABLO-pop-btn ok" + (o.danger ? " danger" : "");
+    okBtn.innerText = o.confirmText || "Confirm";
+    cancelBtn.innerText = o.cancelText || "Cancel";
+    bg.classList.add("active");
+    return new Promise(res => { _DIABLOConfirmResolve = res; });
+}
+(function(){
+    const bg = document.getElementById("DIABLO-confirm-bg");
+    const okBtn = document.getElementById("DIABLO-pop-ok");
+    const cancelBtn = document.getElementById("DIABLO-pop-cancel");
+    if(okBtn) okBtn.onclick = () => _closeUiConfirm(true);
+    if(cancelBtn) cancelBtn.onclick = () => _closeUiConfirm(false);
+    if(bg) bg.addEventListener("click", e => { if(e.target === bg) _closeUiConfirm(false); });
+    document.addEventListener("keydown", e => { if(e.key === "Escape" && bg && bg.classList.contains("active")) _closeUiConfirm(false); });
+})();
+
+async function restartGuild(groupId){
+    const team = _findSquad(groupId);
+    if(!team) return;
+    const gid = String(team.group_id || team.clan_id || groupId);
+    const ok = await uiConfirm({
+        eyebrow: "Squad Control",
+        title: "Restart Squad #" + gid,
+        message: "This will reconnect all bots in Squad #" + gid + " and start fresh matchmaking.",
+        confirmText: "Restart",
+        icon: "fa-rotate"
+    });
+    if(!ok) return;
+    try{
+        await fetch("/api/team/action", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({group_id: gid, action: "restart"})});
+        toast("Restarting Squad #" + gid + "...", "info");
+        setTimeout(loadBots, 1200);
+    }catch(e){ toast("Restart failed", "error"); }
+}
+
+async function togglePauseGuild(groupId){
+    const team = _findSquad(groupId);
+    if(!team) return;
+    const gid = String(team.group_id || team.clan_id || groupId);
+    try{
+        await fetch("/api/team/action", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({group_id: gid, action: "toggle_pause"})});
+        toast("Updated Squad #" + gid, "info");
+        setTimeout(loadBots, 600);
+    }catch(e){ toast("Action failed", "error"); }
+}
+
+async function deleteGuild(groupId){
+    const team = _findSquad(groupId);
+    const gid = String((team && team.group_id) || groupId);
+    const botsLen = (team && team.bots_live && team.bots_live.length) || (team && team.count) || 4;
+    const reg = (team && team.region) || "BD";
+    const activeM = Number((team && team.active_matches) || 0);
+    const ok = await uiConfirm({
+        eyebrow: "Danger Zone",
+        title: "Delete Squad #" + gid,
+        meta: `${botsLen} Bots · ${reg}`,
+        metaRight: activeM > 0 ? `${activeM} Active Matches` : "Ready to remove",
+        message: "All bots and active UDP match tasks in Squad #" + gid + " will be stopped and removed.",
+        confirmText: "Delete Squad",
+        danger: true,
+        icon: "fa-trash-can"
+    });
+    if(!ok) return;
+    try{
+        await fetch("/api/team/delete", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({group_id: gid})});
+        toast("Squad #" + gid + " deleted", "success");
+        setTimeout(loadBots, 700);
+    }catch(e){ toast("Delete failed", "error"); }
+}
+
+async function _botQuickAction(uid, action){
+    try{
+        const ep = action === "pause" ? "/api/account/pause" : "/api/account/restart";
+        await fetch(ep, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({uid})});
+        toast(action === "pause" ? "Toggled bot pause" : "Bot restarting...", "info");
+        setTimeout(loadBots, 700);
+    }catch(e){ toast("Action failed", "error"); }
+}
+
+function showGuildDetails(groupId){
+    const team = _findSquad(groupId);
+    if(!team) return;
+    const clanId = String(team.clan_id || "");
+    const gid = String(team.group_id || clanId);
+    const cInfo = team.clan_info || {};
+    const bots = team.bots_live || [];
+    const m = _resolveGloryMetrics(cInfo);
+    const allPaused = bots.length > 0 && bots.every(b => b.is_paused || String(b.status || "").toUpperCase() === "PAUSED");
+    const html = `
+        <div class="dtl-kpis">
+            <div class="dtl-kpi">
+                <div class="k">Guild & Region</div>
+                <div class="v">${esc(cInfo.clan_name || team.clan_name || ("Guild " + clanId))}</div>
+                <div class="s">ID ${esc(clanId)} · ${esc(team.region || "BD")} · #${esc(gid)}</div>
+            </div>
+            <div class="dtl-kpi">
+                <div class="k">4-Bot Glory (Real)</div>
+                <div class="v gold">${Number(team.group_glory || 0).toLocaleString()} G</div>
+                <div class="s">${Number(team.group_glory_gained || 0) > 0 ? `+${Number(team.group_glory_gained).toLocaleString()} session` : `${Number(team.guild_members_matched||0)}/${bots.length||4} in guild`}</div>
+            </div>
+            <div class="dtl-kpi">
+                <div class="k">${m.isTotalMode ? "Clan Glory Progress" : "Weekly Progress"}</div>
+                <div class="v green">+${m.dispGain.toLocaleString()}</div>
+                <div class="s">${m.dispInit.toLocaleString()} &rarr; ${m.dispCur.toLocaleString()}</div>
+            </div>
+            <div class="dtl-kpi">
+                <div class="k">Match Activity</div>
+                <div class="v">${Number(team.active_matches || 0)} Live</div>
+                <div class="s">${Number(team.matches_played || 0)} completed</div>
+            </div>
+        </div>
+        <div class="dtl-bar">
+            <button type="button" class="dtl-bar-btn emerald" onclick="refreshClanLive('${escAttr(clanId)}','${escAttr(team.region || "BD")}',this).then(()=>showGuildDetails('${escAttr(gid)}'))"><i class="fa-solid fa-arrows-rotate"></i>Sync Live</button>
+            <button type="button" class="dtl-bar-btn" onclick="togglePauseGuild('${escAttr(gid)}');closeDetailsModal()"><i class="fa-solid ${allPaused ? "fa-play" : "fa-pause"}"></i>${allPaused ? "Resume" : "Pause"}</button>
+            <button type="button" class="dtl-bar-btn gold" onclick="closeDetailsModal();restartGuild('${escAttr(gid)}')"><i class="fa-solid fa-rotate"></i>Restart</button>
+        </div>
+        <div class="dtl-bots">
+        ${bots.map(b => {
+            const _mm = (window.maxConcurrentMatches !== undefined) ? Number(window.maxConcurrentMatches) : 0;
+            const _cap = _mm > 0 ? `${b.active_matches}/${_mm}` : `${b.active_matches} live`;
+            const stU = String(b.status || "").toUpperCase();
+            const stCls = (b.is_paused || stU === "PAUSED" || stU.includes("CONNECT")) ? "warn" : ((stU.includes("ERR") || stU.includes("OFF")) ? "err" : "");
+            const uq = escAttr(b.auth_uid || b.uid);
+            const gGain = Number(b.gained_glory || 0);
+            return `<div class="dtl-bot">
+                <div class="dtl-bot-l">
+                    <div class="dtl-bot-top">
+                        <span class="dtl-bot-name">${esc(b.nickname)}</span>
+                        <span class="dtl-bot-st ${stCls}"><i></i>${esc(b.status)} · ${_cap}</span>
+                    </div>
+                    <div class="dtl-bot-sub">UID ${esc(b.uid)} · Lv.${b.level} · <b>${Number(b.clan_glory||0).toLocaleString()} G</b>${gGain > 0 ? ` (+${gGain.toLocaleString()})` : ""} · ${Number(b.matches_played||0)} done</div>
+                </div>
+                <div class="dtl-bot-acts">
+                    <button type="button" class="dtl-btn" onclick="_botQuickAction('${uq}','pause')">${b.is_paused ? "Resume" : "Pause"}</button>
+                    <button type="button" class="dtl-btn accent" onclick="_botQuickAction('${uq}','restart')">Restart</button>
+                </div>
+            </div>`;
+        }).join("")}
+        </div>
+    `;
+    document.getElementById("details-body").innerHTML = html;
+    document.getElementById("details-modal").classList.add("active");
+}
+function closeDetailsModal(){ document.getElementById("details-modal").classList.remove("active"); }
+
+async function showSquadInfo(groupId, clanId){
+    try{
+        const qs = "group_id=" + encodeURIComponent(groupId) + (clanId ? "&clan_id=" + encodeURIComponent(clanId) : "");
+        const r = await fetch("/api/user/squad_info?" + qs);
+        const d = await r.json();
+        if(!d.ok){ toast(d.error || "Failed", "error"); return; }
+        const box = document.getElementById("squad-body");
+        currentSquadExport = {
+            clanId: String(groupId || clanId),
+            bots: Array.isArray(d.bots) ? d.bots.map(b => ({
+                nickname: b.nickname || "",
+                level: b.level || 0,
+                region: b.region || "",
+                account_id: b.account_id || "",
+                auth_uid: b.auth_uid || "",
+                password: b.password || "",
+                token: b.token || ""
+            })) : []
+        };
+        document.getElementById("squad-download").hidden = currentSquadExport.bots.length === 0;
+        if(!d.bots || d.bots.length === 0){
+            box.innerHTML = '<div class="empty-groups"><div class="box"><i class="fa-solid fa-robot"></i></div><div class="t1">No bots in this guild</div></div>';
+        } else {
+            box.innerHTML = d.bots.map(b => {
+                const tok = b.token || "";
+                const tokShort = tok ? (tok.length > 28 ? tok.slice(0, 14) + "..." + tok.slice(-10) : tok) : "—";
+                return `
+                <div class="squad-bot profile-row">
+                    <div class="squad-bot-top">
+                        <div class="squad-bot-ic">${esc((b.nickname||"B")[0].toUpperCase())}</div>
+                        <div style="flex:1">
+                            <div class="squad-bot-name">${esc(b.nickname)}</div>
+                            <div class="squad-bot-meta">Level ${b.level} • ${esc(b.region)}</div>
+                        </div>
+                        <span class="profile-tag">BOT</span>
+                    </div>
+                    <div class="squad-bot-row"><div class="k">Account ID</div><div class="v">${esc(b.account_id || "—")}</div><button class="squad-copy" type="button" data-copy="${escAttr(b.account_id || "")}" data-label="Account ID" onclick="copySquadValue(this)" aria-label="Copy Account ID" title="Copy Account ID"><i class="fa-regular fa-copy"></i></button></div>
+                    <div class="squad-bot-row"><div class="k">UID</div><div class="v">${esc(b.auth_uid || "—")}</div><button class="squad-copy" type="button" data-copy="${escAttr(b.auth_uid || "")}" data-label="UID" onclick="copySquadValue(this)" aria-label="Copy UID" title="Copy UID"><i class="fa-regular fa-copy"></i></button></div>
+                    <div class="squad-bot-row"><div class="k">Password</div><div class="v">${esc(b.password || "—")}</div><button class="squad-copy" type="button" data-copy="${escAttr(b.password || "")}" data-label="Password" onclick="copySquadValue(this)" aria-label="Copy password" title="Copy password"><i class="fa-regular fa-copy"></i></button></div>
+                    <div class="squad-bot-row"><div class="k">JWT Token</div><div class="v font-mono" style="font-size:10px;word-break:break-all">${esc(tokShort)}</div><button class="squad-copy" type="button" data-copy="${escAttr(tok)}" data-label="JWT Token" onclick="copySquadValue(this)" aria-label="Copy JWT Token" title="Copy JWT Token"><i class="fa-regular fa-copy"></i></button></div>
+                </div>`;
+            }).join("");
+        }
+        document.getElementById("squad-modal").classList.add("active");
+    }catch(e){ toast("Network error", "error"); }
+}
+
+async function copySquadValue(button){
+    const value=button.dataset.copy||"";
+    let copied=false;
+    try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(value);copied=true;}}catch(_){}
+    if(!copied){
+        const field=document.createElement("textarea");
+        field.value=value;field.setAttribute("readonly","");field.style.position="fixed";field.style.opacity="0";
+        document.body.appendChild(field);field.select();
+        try{copied=document.execCommand("copy");}catch(_){}
+        field.remove();
+    }
+    toast(copied?(button.dataset.label||"Value")+" copied":"Could not copy to clipboard",copied?"success":"error");
+}
+
+function downloadSquadInfo(){
+    if(!currentSquadExport||!currentSquadExport.bots.length){toast("No squad data to download","error");return;}
+    const lines=["DIABLO GLORY — SQUAD INFO","Guild ID: "+currentSquadExport.clanId,"",...currentSquadExport.bots.flatMap((bot,index)=>[
+        "BOT "+(index+1),
+        "Name: "+bot.nickname,
+        "Level: "+bot.level,
+        "Region: "+bot.region,
+        "Account ID: "+bot.account_id,
+        "UID: "+bot.auth_uid,
+        "Password: "+bot.password,
+        "JWT Token: "+bot.token,
+        ""
+    ])];
+    const blob=new Blob([String.fromCharCode(65279)+lines.join(String.fromCharCode(13,10))],{type:"text/plain;charset=utf-8"});
+    const url=URL.createObjectURL(blob),link=document.createElement("a");
+    const safeId=currentSquadExport.clanId.replace(/[^a-z0-9_-]/gi,"_");
+    link.href=url;link.download="DIABLO-GLORY-Squad-"+(safeId||"info")+".txt";link.style.display="none";
+    document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1200);
+    toast("Squad info file downloaded","success");
+}
+function closeSquadModal(){ document.getElementById("squad-modal").classList.remove("active"); }
+
+// Launch with live 3-step generator animation
+let _launchTimerInt = null;
+let _launchPollInt = null;
+let _launchStartedAt = 0;
+
+function closeLaunchModal(){
+    if(_launchTimerInt){ clearInterval(_launchTimerInt); _launchTimerInt = null; }
+    if(_launchPollInt){ clearInterval(_launchPollInt); _launchPollInt = null; }
+    const pl = document.getElementById("premium-load");
+    pl.classList.remove("active");
+    pl.setAttribute("aria-hidden", "true");
+    const btn = document.getElementById("launch-btn");
+    btn.dataset.loading = "false";
+    btn.querySelector("i").className = "fa-solid fa-bolt";
+    updateLaunchButton();
+}
+
+function _renderLaunchProgress(meta, fallbackTotal){
+    const step = Number((meta && meta.step) || 1);
+    const total = Number((meta && meta.total) || fallbackTotal || 4);
+    const done = Number((meta && meta.done) || 0);
+    const stageText = String((meta && meta.stage_text) || "Live · receiving account updates");
+    const s1 = document.getElementById("lm-s1"), s2 = document.getElementById("lm-s2"), s3 = document.getElementById("lm-s3");
+    const l1 = document.getElementById("lm-l1"), l2 = document.getElementById("lm-l2");
+    s1.className = "lm-st " + (step > 1 ? "done" : "active");
+    l1.className = "lm-line " + (step > 1 ? "done" : "");
+    s2.className = "lm-st " + (step >= 3 ? "done" : (step === 2 ? "active" : ""));
+    l2.className = "lm-line " + (step >= 3 ? "done" : "");
+    s3.className = "lm-st " + (step >= 3 ? "active" : "");
+    document.getElementById("lm-gen-title").innerText = step >= 3 ? `Group ready · ${done} of ${total} active` : `Generating accounts · ${done} of ${total}`;
+    document.getElementById("lm-gen-count").innerText = `${done} / ${total}`;
+    const pct = step >= 3 ? 96 : Math.max(10, Math.round((done / Math.max(1, total)) * 85));
+    document.getElementById("lm-bar-fill").style.width = pct + "%";
+    document.getElementById("lm-live-msg").innerText = stageText;
+}
+
+async function launchGroup(){
+    const clan = document.getElementById("g-clan").value.trim();
+    const count = parseInt(document.getElementById("g-count").value, 10);
+    const region = document.getElementById("g-region").value;
+    if(!clan){ toast("Enter Clan ID", "error"); return; }
+    if(me.credits < count){ toast("Not enough credits", "error"); return; }
+
+    const launchButton = document.getElementById("launch-btn");
+    launchButton.dataset.loading = "true";
+    launchButton.disabled = true;
+    launchButton.querySelector("i").className = "fa-solid fa-spinner";
+    document.getElementById("launch-text").innerText = "Starting…";
+
+    document.getElementById("lm-region").innerText = region;
+    document.getElementById("lm-clan").innerText = clan;
+    document.getElementById("lm-cost").innerText = count + " credit" + (count > 1 ? "s" : "");
+    document.getElementById("lm-foot-btn").innerText = "Launching...";
+    _renderLaunchProgress({step: 1, done: 0, total: count, stage_text: `Connecting to ${region} guest server...`}, count);
+
+    const premiumLoad = document.getElementById("premium-load");
+    premiumLoad.classList.add("active");
+    premiumLoad.setAttribute("aria-hidden", "false");
+
+    _launchStartedAt = Date.now();
+    if(_launchTimerInt) clearInterval(_launchTimerInt);
+    _launchTimerInt = setInterval(()=>{
+        const sec = Math.max(0, Math.floor((Date.now() - _launchStartedAt) / 1000));
+        const m = Math.floor(sec / 60), s = String(sec % 60).padStart(2, "0");
+        const el = document.getElementById("lm-elapsed");
+        if(el) el.innerText = `${m}:${s}`;
+    }, 500);
+
+    try{
+        const r = await fetch("/api/user/start_guild", {
+            method:"POST", headers:{"Content-Type":"application/json"},
+            body: JSON.stringify({guild_id: clan, count, region})
+        });
+        const d = await r.json();
+        if(!d.ok){
+            toast(d.error || "Failed", "error");
+            closeLaunchModal();
+            return;
+        }
+        toast("Guild launching...", "success");
+        me.credits = d.credits_left;
+        document.getElementById("credits-value").innerText = d.credits_left;
+        await loadMe();
+
+        let finished = false;
+        const pollOnce = async () => {
+            if(finished) return;
+            try{
+                const pr = await fetch("/api/progress");
+                const pd = await pr.json();
+                _renderLaunchProgress(pd.create_meta || {}, count);
+                if(!pd.creating && (Date.now() - _launchStartedAt) > 1200){
+                    finished = true;
+                    document.getElementById("lm-s1").className = "lm-st done";
+                    document.getElementById("lm-s2").className = "lm-st done";
+                    document.getElementById("lm-s3").className = "lm-st done";
+                    document.getElementById("lm-l2").className = "lm-line done";
+                    document.getElementById("lm-bar-fill").style.width = "100%";
+                    document.getElementById("lm-foot-btn").innerText = "Group Ready ✓";
+                    loadBots();
+                    setTimeout(closeLaunchModal, 1100);
+                }
+            }catch(_){}
+        };
+        if(_launchPollInt) clearInterval(_launchPollInt);
+        _launchPollInt = setInterval(pollOnce, 650);
+        pollOnce();
+    }catch(e){
+        toast("Network error", "error");
+        closeLaunchModal();
+    }
+}
+
+// Redeem
+async function loadDropTask(){
+    try{
+        const r=await fetch("/api/user/task?ts="+Date.now(), {cache:"no-store", headers:{"Cache-Control":"no-cache"}});
+        const d=await r.json();
+        if(!d.ok)return;
+        const t=d.task||{status:"ready"};
+        const status=document.getElementById("drop-task-status");
+        const linkWrap=document.getElementById("drop-task-link-wrap");
+        const couponWrap=document.getElementById("drop-task-coupon-wrap");
+        const btn=document.getElementById("drop-task-btn");
+        const btnText=document.getElementById("drop-task-btn-text");
+        linkWrap.style.display="none";couponWrap.style.display="none";
+        if(t.status==="assigned"){
+            status.textContent="Your unique task link is assigned. Complete the task, then wait for admin verification.";
+            const link=document.getElementById("drop-task-link");link.href=t.url;link.textContent="Open your assigned VPlink task";
+            linkWrap.style.display="block";btn.disabled=true;btnText.textContent="Task assigned · Await verification";
+        }else if(t.status==="coupon_ready"){
+            status.textContent="🎉 Congratulations! You completed the task. Redeem your code below to receive 4 credits.";
+            document.getElementById("drop-task-coupon").textContent=t.coupon_code ? String(t.coupon_code).replace(/^https?:\/\//i,"").replace(/\.com\/?$/i,"").replace(/\/$/,"") : "";
+            couponWrap.style.display="block";btn.disabled=true;btnText.textContent="Redeem coupon below";
+        }else{
+            status.textContent="No active task. Get a unique VPlink URL. You must redeem the previous coupon before taking another task.";
+            btn.disabled=false;btnText.textContent="Get Credit Task";
+        }
+    }catch(e){}
+}
+async function getDropTask(){
+    const btn=document.getElementById("drop-task-btn");btn.disabled=true;
+    try{
+        const r=await fetch("/api/user/task/get",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+        const d=await r.json();
+        if(!d.ok){toast(d.error||"Could not assign task","error");btn.disabled=false;return;}
+        if(d.task&&d.task.url){window.open(d.task.url,"_blank","noopener");}
+        await loadDropTask();
+    }catch(e){toast("Network error","error");btn.disabled=false;}
+}
+
+async function redeemCoupon(){
+    const code = document.getElementById("coupon-input").value.trim().toUpperCase();
+    const msg = document.getElementById("redeem-msg");
+    msg.className = "msg";
+    if(!code){ toast("Enter code", "error"); return; }
+    try{
+        const r = await fetch("/api/user/redeem", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({code})});
+        const d = await r.json();
+        if(d.ok){
+            msg.className = "msg ok";
+            msg.innerText = "✅ +" + d.credits_added + " credits. Balance: " + d.new_balance + (d.task_reset ? " · Previous task completed. You can get a new task now." : "");
+            me.credits = d.new_balance;
+            document.getElementById("credits-value").innerText = d.new_balance;
+            document.getElementById("acc-credits").innerText = d.new_balance;
+            document.getElementById("coupon-input").value = "";
+            updateLaunchButton();
+            await loadDropTask();
+            toast("Redeemed!", "success");
+        } else {
+            msg.className = "msg err";
+            msg.innerText = "❌ " + (d.error || "Invalid");
+        }
+    }catch(e){ toast("Network error", "error"); }
+}
+
+// History
+async function loadHistory(){
+    try{
+        const r = await fetch("/api/user/history");
+        const d = await r.json();
+        const box = document.getElementById("history-list");
+        if(!d.ok || !d.history || d.history.length === 0){
+            box.innerHTML = '<div class="empty-groups"><div class="box"><i class="fa-solid fa-clock-rotate-left"></i></div><div class="t1">No history yet</div><div class="t2">Your launched guilds appear here</div></div>';
+            return;
+        }
+        box.innerHTML = d.history.map(h => {
+            const ts = h.at ? new Date(h.at*1000).toLocaleString() : "—";
+            return `<div class="tx-row">
+                <div class="tx-ic out"><i class="fa-solid fa-users"></i></div>
+                <div class="tx-info">
+                    <div class="tx-title">${esc(h.guild_name || "Guild " + h.guild_id)}</div>
+                    <div class="tx-time">${esc(h.region||"BD")} • ${ts}</div>
+                </div>
+                <div class="tx-amt out">${h.count} bots</div>
+            </div>`;
+        }).join("");
+    }catch(e){}
+}
+
+// Password
+async function changePassword(){
+    const o = document.getElementById("pw-old").value;
+    const n = document.getElementById("pw-new").value;
+    const c = document.getElementById("pw-confirm").value;
+    const msg = document.getElementById("pw-msg");
+    msg.className = "msg";
+    if(!o || !n || !c){ toast("Fill all fields", "error"); return; }
+    if(n !== c){ msg.className = "msg err"; msg.innerText = "❌ Passwords don't match"; return; }
+    if(n.length < 4){ msg.className = "msg err"; msg.innerText = "❌ New password ≥4 chars"; return; }
+    try{
+        const r = await fetch("/api/user/change_password", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({old_password:o, new_password:n})});
+        const d = await r.json();
+        if(d.ok){
+            msg.className = "msg ok";
+            msg.innerText = "✅ Password updated!";
+            document.getElementById("pw-old").value = "";
+            document.getElementById("pw-new").value = "";
+            document.getElementById("pw-confirm").value = "";
+            toast("Password updated", "success");
+        } else {
+            msg.className = "msg err";
+            msg.innerText = "❌ " + (d.error || "Failed");
+        }
+    }catch(e){ toast("Network error", "error"); }
+}
+
+// Avatar menu
+function toggleAvatarMenu(){
+    document.getElementById("avatar-menu").classList.toggle("active");
+}
+function closeAvatarMenu(){
+    document.getElementById("avatar-menu").classList.remove("active");
+}
+document.addEventListener("click", e => {
+    const m = document.getElementById("avatar-menu");
+    if(!m) return;
+    if(!e.target.closest("#avatar-menu") && !e.target.closest("#tb-avatar")){
+        m.classList.remove("active");
+    }
+});
+
+// Buy Credits → Telegram
+function openBuyCredits(){
+    window.open("https://t.me/DIABLO_APIS", "_blank");
+}
+
+// Notice system
+function contactTelegram(){
+    window.open("https://t.me/DIABLO_APIS", "_blank");
+    closeNotice();
+}
+function closeNotice(){
+    const t = document.getElementById("notice-title").innerText;
+    dismissedNotices.add(t);
+    try{ localStorage.setItem("shappno_notices", JSON.stringify([...dismissedNotices])); }catch(e){}
+    document.getElementById("notice-bg").classList.remove("active");
+}
+async function checkNotices(){
+    try{
+        const stored = localStorage.getItem("shappno_notices");
+        if(stored){ dismissedNotices = new Set(JSON.parse(stored)); }
+    }catch(e){}
+    try{
+        const r = await fetch("/api/notices");
+        const d = await r.json();
+        if(!d.ok || !d.notices || d.notices.length === 0) return;
+        const n = d.notices.find(x => !dismissedNotices.has(x.title));
+        if(!n) return;
+        document.getElementById("notice-title").innerText = n.title;
+        document.getElementById("notice-msg").innerText = n.message;
+        document.getElementById("notice-bg").classList.add("active");
+    }catch(e){}
+}
+
+function manualRefresh(){ loadBots(); loadMe(); toast("Refreshed", "info"); }
+
+async function logout(){
+    await fetch("/api/auth/logout", {method:"POST"});
+    location.href = "/";
+}
+
+document.getElementById("g-count").addEventListener("change", updateLaunchButton);
+
+setInterval(()=>{
+    if(document.visibilityState !== "visible") return;
+    const el = document.getElementById("last-updated");
+    if(el && lastBotFetch){
+        const s = Math.floor((Date.now() - lastBotFetch) / 1000);
+        el.innerText = s + "s ago";
+    }
+}, 1000);
+
+let _touchScrollUntil = 0;
+window.addEventListener("touchmove", () => { _touchScrollUntil = Date.now() + 900; }, {passive: true});
+window.addEventListener("scroll", () => { if(window.innerWidth <= 768) _touchScrollUntil = Date.now() + 700; }, {passive: true});
+
+setInterval(()=>{
+    if(document.visibilityState !== "visible") return;
+    if(Date.now() < _touchScrollUntil) return;
+    if(window.innerWidth <= 768 && document.querySelector(".modal-bg.active,.DIABLO-pop-bg.active,.notice-modal-bg.active")) return;
+    const home = document.getElementById("page-home");
+    if(home && !home.classList.contains("active")) return;
+    loadBots();
+}, 3000);
+setInterval(()=>{
+    if(document.visibilityState === "visible") loadMe();
+}, 25000);
+document.addEventListener("visibilitychange", ()=>{
+    if(document.visibilityState === "visible") loadBots();
+});
+
+loadMe().then(()=>{ loadBots(); checkNotices(); });
+
+
+/* DIABLO TAP SOUND — WebAudio synth; starts after the first user gesture */
+(()=>{
+ let audioCtx=null;
+ function tapSound(){
+   try{
+     const Ctx=window.AudioContext||window.webkitAudioContext;
+     if(!Ctx)return;
+     audioCtx=audioCtx||new Ctx();
+     if(audioCtx.state==='suspended') audioCtx.resume();
+     const now=audioCtx.currentTime;
+     const osc=audioCtx.createOscillator();
+     const gain=audioCtx.createGain();
+     const filter=audioCtx.createBiquadFilter();
+     osc.type='sine';
+     osc.frequency.setValueAtTime(740,now);
+     osc.frequency.exponentialRampToValueAtTime(460,now+.055);
+     filter.type='lowpass';filter.frequency.setValueAtTime(2200,now);
+     gain.gain.setValueAtTime(.0001,now);
+     gain.gain.exponentialRampToValueAtTime(.045,now+.008);
+     gain.gain.exponentialRampToValueAtTime(.0001,now+.075);
+     osc.connect(filter);filter.connect(gain);gain.connect(audioCtx.destination);
+     osc.start(now);osc.stop(now+.08);
+   }catch(e){}
+ }
+ const selector='button,a,[role="button"],.nav-btn,.filter-btn,.tab-btn,.squad-copy,.icon-btn';
+ document.addEventListener('click',e=>{
+   const target=e.target&&e.target.closest?e.target.closest(selector):null;
+   if(!target||target.disabled||target.getAttribute('aria-disabled')==='true')return;
+   tapSound();
+ },true);
+})();
+
+</script>
+
+</body>
+</html>
