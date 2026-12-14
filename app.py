@@ -1997,7 +1997,8 @@ async def run_account_worker(account_data: dict, auth_uid: str, region_override:
                 try:
                     inv = invite_player_in_team(tuid, key, iv, region=region)
                     if not writer.is_closing():
-                        writer.write(inv)                        await writer.drain()
+                        writer.write(inv)
+                        await writer.drain()
                     bot_state.log(f"[TEAM {group_id}] Invited bot UID {tuid}", "info")
                 except Exception:
                     pass
@@ -2996,7 +2997,8 @@ async def api_teams(request):
     s = _current_user(request)
     if not s:
         return aiohttp.web.json_response({"ok": False, "error": "Not logged in"}, status=401)
-    teams = load_all_team_files()    if not s.get("is_admin"):
+    teams = load_all_team_files()
+    if not s.get("is_admin"):
         # Never expose squads created by another account. Legacy files without
         # an owner are hidden from users until an admin safely assigns ownership.
         teams = [t for t in teams if str(t.get("owner_username") or "").strip().lower() == s["username"].lower()]
